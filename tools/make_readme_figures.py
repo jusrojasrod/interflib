@@ -11,6 +11,7 @@ from pathlib import Path
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.patches  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
@@ -369,8 +370,183 @@ def fig_pipeline(img, edge_x, rows, eval_row, period, gap=30, span=180, waveleng
     plt.close(fig)
 
 
+FLOW_FS = 8.2
+FLOW_W, FLOW_H = 3.2, 0.8        # process and input/output boxes
+FLOW_DW, FLOW_DH = 3.5, 1.4      # decisions
+FLOW_COLOURS = {"terminal": "#dfe9d8", "io": "#f6ecd2", "process": "#e6eef6", "decision": "#f8e0dc",
+                "side": "#f3f3f3"}
+
+
+class _Flowchart:
+    """Shapes of ISO 5807 on one axes, each text kept for the fit check."""
+
+    def __init__(self, ax):
+        self.ax = ax
+        self.boxes = []                 # (patch, text) pairs
+
+    def _text(self, x, y, s, patch):
+        t = self.ax.text(x, y, s, ha="center", va="center", fontsize=FLOW_FS, linespacing=1.25, zorder=5)
+        self.boxes.append((patch, t))
+
+    def _add(self, patch, x, y, s):
+        self.ax.add_patch(patch)
+        self._text(x, y, s, patch)
+
+    def terminal(self, x, y, s):
+        w = FLOW_W - 0.6
+        self._add(matplotlib.patches.FancyBboxPatch(
+            (x - w / 2, y - 0.3), w, 0.6, boxstyle="round,pad=0,rounding_size=0.3",
+            fc=FLOW_COLOURS["terminal"], ec="k", lw=0.8, zorder=3), x, y, s)
+
+    def io(self, x, y, s, fc=FLOW_COLOURS["io"], w=FLOW_W, h=FLOW_H):
+        k = 0.22
+        self._add(matplotlib.patches.Polygon(
+            [[x - w / 2 + k, y + h / 2], [x + w / 2 + k, y + h / 2], [x + w / 2 - k, y - h / 2],
+             [x - w / 2 - k, y - h / 2]], closed=True, fc=fc, ec="k", lw=0.8, zorder=3), x, y, s)
+
+    def process(self, x, y, s, fc=FLOW_COLOURS["process"], w=FLOW_W, h=FLOW_H):
+        self._add(plt.Rectangle((x - w / 2, y - h / 2), w, h, fc=fc, ec="k", lw=0.8, zorder=3), x, y, s)
+
+    def predefined(self, x, y, s):
+        self.process(x, y, s)
+        for dx in (-FLOW_W / 2 + 0.16, FLOW_W / 2 - 0.16):
+            self.ax.plot([x + dx, x + dx], [y - FLOW_H / 2, y + FLOW_H / 2], color="k", lw=0.8, zorder=4)
+
+    def decision(self, x, y, s):
+        self._add(matplotlib.patches.Polygon(
+            [[x, y + FLOW_DH / 2], [x + FLOW_DW / 2, y], [x, y - FLOW_DH / 2], [x - FLOW_DW / 2, y]],
+            closed=True, fc=FLOW_COLOURS["decision"], ec="k", lw=0.8, zorder=3), x, y, s)
+
+    def connector(self, x, y, s):
+        self._add(matplotlib.patches.Circle((x, y), 0.25, fc="w", ec="k", lw=0.8, zorder=3), x, y, s)
+
+    def line(self, pts, arrow=True):
+        xs, ys = zip(*pts, strict=True)
+        self.ax.plot(xs, ys, color="k", lw=0.8, zorder=2, solid_capstyle="butt")
+        if arrow:
+            (x0, y0), (x1, y1) = pts[-2], pts[-1]
+            self.ax.annotate("", xy=(x1, y1), xytext=(x0 + 0.8 * (x1 - x0), y0 + 0.8 * (y1 - y0)),
+                             arrowprops=dict(arrowstyle="-|>", color="k", lw=0.8, mutation_scale=9), zorder=2)
+
+    def tag(self, x, y, s):
+        self.ax.text(x, y, s, ha="left", va="center", fontsize=FLOW_FS - 0.6, style="italic", zorder=5)
+
+    def check_fit(self, fig, pad_px=3.0):
+        """Stop if a text reaches the outline of its shape (diamonds and slanted sides included)."""
+        renderer = fig.canvas.get_renderer()
+        for patch, text in self.boxes:
+            outline = patch.get_transform().transform_path(patch.get_path())
+            box = text.get_window_extent(renderer).expanded(1.0, 1.0)
+            corners = [(box.x0 - pad_px, box.y0 - pad_px), (box.x1 + pad_px, box.y0 - pad_px),
+                       (box.x0 - pad_px, box.y1 + pad_px), (box.x1 + pad_px, box.y1 + pad_px)]
+            if not all(outline.contains_points(corners)):
+                raise SystemExit(f"flowchart: the text {text.get_text()!r} does not fit its shape")
+
+
+def fig_flowchart():
+    """The calibration algorithm as an ISO 5807 flowchart: the checks of run_calibration and of the procedure."""
+    fig, ax = plt.subplots(figsize=(10.0, 10.0 * 11.4 / 13.6))
+    ax.set_xlim(-0.2, 13.4)
+    ax.set_ylim(-11.0, 0.4)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fc = _Flowchart(ax)
+    side = FLOW_COLOURS["side"]
+    W, H, DW, DH = FLOW_W, FLOW_H, FLOW_DW, FLOW_DH
+
+    # column 1: from the series to the fringe fraction
+    x1, xb, lane = 1.65, 5.05, 6.55
+    y = {"ini": 0.0, "in": -1.15, "meta": -2.55, "sat": -4.2, "loc": -5.65, "edge": -7.1, "fft": -8.55,
+         "F": -9.7, "A": -10.7}
+    fc.terminal(x1, y["ini"], "Start")
+    fc.io(x1, y["in"], "Series of interferograms\nand their metadata")
+    fc.decision(x1, y["meta"], "Metadata\ncomplete?")
+    fc.decision(x1, y["sat"], "Peaks below 85 %\nof full scale?")
+    fc.predefined(x1, y["loc"], "Locate the edges and\nthe centre of the face")
+    fc.decision(x1, y["edge"], "Edge\ndetected?")
+    fc.predefined(x1, y["fft"], "Fourier demodulation\n(columns)")
+    fc.process(x1, y["F"], "Read the fraction F\nat the face centre")
+    fc.connector(x1, y["A"], "A")
+    seq = ["ini", "in", "meta", "sat", "loc", "edge", "fft", "F", "A"]
+    half = {"ini": 0.3, "in": H / 2, "meta": DH / 2, "sat": DH / 2, "loc": H / 2, "edge": DH / 2, "fft": H / 2,
+            "F": H / 2, "A": 0.25}
+    for a, b in zip(seq, seq[1:], strict=False):
+        fc.line([(x1, y[a] - half[a]), (x1, y[b] + half[b])])
+    for k in ("meta", "sat", "edge"):
+        fc.tag(x1 + 0.1, y[k] - DH / 2 - 0.15, "Yes")
+        fc.tag(x1 + DW / 2 + 0.05, y[k] + 0.18, "No")
+    fc.io(xb, y["meta"], "Complete the\nmissing data", fc=side, w=2.3)
+    fc.line([(x1 + DW / 2, y["meta"]), (xb - 1.15 - 0.22, y["meta"])])
+    fc.line([(xb, y["meta"] + H / 2), (xb, y["in"]), (x1 + W / 2 + 0.22, y["in"])])
+    fc.process(xb, y["sat"], "Repeat the\nacquisition with\nless exposure", fc=side, w=2.3, h=1.0)
+    fc.line([(x1 + DW / 2, y["sat"]), (xb - 1.15, y["sat"])])
+    fc.process(xb, y["edge"], "Set 20 fringes\nor more and\nrepeat", fc=side, w=2.3, h=1.0)
+    fc.line([(x1 + DW / 2, y["edge"]), (xb - 1.15, y["edge"])])
+    y_join = (y["ini"] + y["in"]) / 2 + 0.07
+    fc.line([(xb + 1.15, y["edge"]), (lane, y["edge"]), (lane, y_join), (x1, y_join)])
+    fc.line([(xb + 1.15, y["sat"]), (lane, y["sat"])], arrow=False)
+
+    # column 2: from the fraction to the length and its uncertainty
+    x2, xb2, lane2 = 8.6, 11.95, 13.2
+    z = {"A": 0.0, "lam": -1.0, "prior": -2.55, "k": -4.1, "L": -5.25, "U": -6.4, "out": -7.6, "fin": -8.75}
+    fc.connector(x2, z["A"], "A")
+    fc.process(x2, z["lam"], "Wavelength in air\n(Edlén: t, p, RH)")
+    fc.decision(x2, z["prior"], "Uncertainty of\nthe prior < λ/4?")
+    fc.process(x2, z["k"], "Integer order κ\n(MEFM)")
+    fc.process(x2, z["L"], "Length (κ + F) λ/2,\nreduced to 20 °C")
+    fc.process(x2, z["U"], "Corrections and\nuncertainty (GUM)")
+    fc.io(x2, z["out"], "Deviation d and\nuncertainty U")
+    fc.terminal(x2, z["fin"], "End")
+    seq2 = ["A", "lam", "prior", "k", "L", "U", "out", "fin"]
+    half2 = {"A": 0.25, "lam": H / 2, "prior": DH / 2, "k": H / 2, "L": H / 2, "U": H / 2, "out": H / 2, "fin": 0.3}
+    for a, b in zip(seq2, seq2[1:], strict=False):
+        fc.line([(x2, z[a] - half2[a]), (x2, z[b] + half2[b])])
+    fc.tag(x2 + 0.1, z["prior"] - DH / 2 - 0.15, "Yes")
+    fc.tag(x2 + DW / 2 + 0.05, z["prior"] + 0.18, "No")
+    fc.process(xb2, z["prior"], "Get a more\naccurate\nprior", fc=side, w=1.8, h=1.0)
+    fc.line([(x2 + DW / 2, z["prior"]), (xb2 - 0.9, z["prior"])])
+    z_join = (z["lam"] + z["prior"]) / 2 + 0.12
+    fc.line([(xb2 + 0.9, z["prior"]), (lane2, z["prior"]), (lane2, z_join), (x2, z_join)])
+
+    # legend of the symbols
+    lx, ly = 7.4, -9.55
+    items = [("terminal", "Start / end"), ("io", "Input / output"), ("process", "Process"),
+             ("predefined", "Predefined process"), ("decision", "Decision"), ("connector", "Connector")]
+    for i, (kind, label) in enumerate(items):
+        cx, cy = lx + (i % 2) * 3.0, ly - (i // 2) * 0.55
+        sw, sh = 0.55, 0.3
+        if kind == "terminal":
+            ax.add_patch(matplotlib.patches.FancyBboxPatch(
+                (cx - sw / 2, cy - sh / 2), sw, sh, boxstyle="round,pad=0,rounding_size=0.15",
+                fc=FLOW_COLOURS["terminal"], ec="k", lw=0.7))
+        elif kind == "io":
+            k = 0.08
+            ax.add_patch(matplotlib.patches.Polygon(
+                [[cx - sw / 2 + k, cy + sh / 2], [cx + sw / 2 + k, cy + sh / 2], [cx + sw / 2 - k, cy - sh / 2],
+                 [cx - sw / 2 - k, cy - sh / 2]], fc=FLOW_COLOURS["io"], ec="k", lw=0.7))
+        elif kind in ("process", "predefined"):
+            ax.add_patch(plt.Rectangle((cx - sw / 2, cy - sh / 2), sw, sh, fc=FLOW_COLOURS["process"], ec="k",
+                                       lw=0.7))
+            if kind == "predefined":
+                for dx in (-sw / 2 + 0.07, sw / 2 - 0.07):
+                    ax.plot([cx + dx, cx + dx], [cy - sh / 2, cy + sh / 2], color="k", lw=0.7)
+        elif kind == "decision":
+            ax.add_patch(matplotlib.patches.Polygon(
+                [[cx, cy + 0.2], [cx + 0.3, cy], [cx, cy - 0.2], [cx - 0.3, cy]], fc=FLOW_COLOURS["decision"],
+                ec="k", lw=0.7))
+        else:
+            ax.add_patch(matplotlib.patches.Circle((cx, cy), 0.15, fc="w", ec="k", lw=0.7))
+        ax.text(cx + 0.4, cy, label, ha="left", va="center", fontsize=FLOW_FS)
+
+    fig.canvas.draw()
+    fc.check_fit(fig)
+    fig.savefig(OUT / "flowchart.png", dpi=150)
+    plt.close(fig)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    fig_flowchart()
     sim = scene()
     img = sim.image.astype(float)
     height, width = img.shape

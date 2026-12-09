@@ -15,6 +15,7 @@ The guide follows the chain from the image to the length:
 
 | Step | Page | Module |
 |---|---|---|
+| The whole calibration, step by step | [Calibration workflow](workflow.md) | `tools/run_calibration.py` |
 | Images with a known truth | [Synthetic interferograms](simulation.md) | `interflib.simulation` |
 | `F` from one frame, sine fit | [Edge comparison](edge-comparison.md) | `interflib.fringe.edge_comparison` |
 | `F` from one frame, Fourier | [Fourier demodulation](fourier.md) | `interflib.fringe.fourier`, `interflib.fringe.diagnostics` |
@@ -38,6 +39,7 @@ so the pages can be read in any order.
 ```{toctree}
 :maxdepth: 1
 
+workflow
 simulation
 edge-comparison
 fourier
