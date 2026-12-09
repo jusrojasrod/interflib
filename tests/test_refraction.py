@@ -2,30 +2,15 @@ import pytest
 from interflib.dimensional.refraction import EdlenRefractiveIndex, EdlenInputBoundsError
 
 class TestEdlenCalculator:
-    def test_nist_validation_happy_path(self):
-        """Validates the refractive index calculation against typical laboratory conditions."""
-        # Standard conditions: 20 °C, 101325 Pa, 50% humidity, 633 nm wavelength
-        calc = EdlenRefractiveIndex(
-            temperature=20.0,
-            pressure=101325.0,
-            relative_humidity=50.0
-        )
-        wavelength = 633.0  # nanometers
-        n_calculated = calc.index_refraction(wavelength)
-        expected_n =  1.00027134
-        assert n_calculated == pytest.approx(expected_n, rel=1e-7)
-
-    def test_dew_point_logic(self):
-        """
-        Validates that providing a dew point correctly influences the refractive index calculation.
-        """
-        calc = EdlenRefractiveIndex(
-            temperature=20.0,
-            pressure=101325.0,
-            dew_point=9.2
-        )
-        n = calc.index_refraction(632.8)
-        assert n > 1.0
+    def test_dew_point_and_equivalent_humidity_give_the_same_index(self):
+        """A dew point and the relative humidity it implies describe the same air: the partial
+        pressure is p_sv(t_d) in one case and RH * p_sv(t) in the other (NIST, Appendix A-II)."""
+        by_dew = EdlenRefractiveIndex(temperature=20.0, pressure=101325.0, dew_point=9.2)
+        dry_saturation = EdlenRefractiveIndex(temperature=20.0, pressure=101325.0, dew_point=20.0).vapor_pressure
+        rh = 100.0 * by_dew.vapor_pressure / dry_saturation
+        by_rh = EdlenRefractiveIndex(temperature=20.0, pressure=101325.0, relative_humidity=rh)
+        assert by_rh.vapor_pressure == pytest.approx(by_dew.vapor_pressure, rel=1e-12)
+        assert by_rh.index_refraction(632.8) == pytest.approx(by_dew.index_refraction(632.8), abs=1e-15)
 
     def test_fail_fast_incomplete_state(self):
         """
@@ -55,13 +40,6 @@ class TestEdlenCalculator:
         """Ensures a warning is issued when pressure is outside the optimal range."""
         with pytest.warns(UserWarning, match="outside the optimal recommended range"):
             EdlenRefractiveIndex(temperature=20.0, pressure=50000.0, relative_humidity=50.0)
-
-    def test_vapor_pressure_from_dew_point(self):
-        """Validates that providing a dew point correctly calculates vapor pressure."""
-        calc = EdlenRefractiveIndex(temperature=20.0, pressure=101325.0, dew_point=10.0)
-        # Vapor pressure at 10C dew point should be positive
-        assert calc.vapor_pressure > 0
-        assert isinstance(calc.vapor_pressure, float)
 
     def test_wavelength_in_air(self):
         """Checks the conversion from vacuum wavelength to air wavelength."""
@@ -108,3 +86,17 @@ def test_matches_nist_table_1(t, rh, p_kpa, wavelength, expected):
 def test_more_than_one_humidity_state_is_rejected():
     with pytest.raises(ValueError, match="Ambiguous environment state"):
         EdlenRefractiveIndex(temperature=20.0, pressure=101325.0, relative_humidity=50.0, dew_point=9.0)
+
+
+# Table 2 of the same NIST page: saturation vapour pressure from the IAPWS formulae, rounded to
+# the nearest pascal; over water above 0 C and over ice below it (temperature C, pressure Pa).
+NIST_TABLE_2 = [(100, 101418), (50, 12351), (40, 7384), (20, 2339), (-10, 260)]
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+@pytest.mark.parametrize("t, p_sv", NIST_TABLE_2)
+def test_saturation_vapor_pressure_matches_nist_table_2(t, p_sv):
+    """Air saturated at t: the dew (or frost) point equals t, so the partial pressure is p_sv(t)."""
+    point = {"dew_point": t} if t >= 0 else {"frost_point": t}
+    calc = EdlenRefractiveIndex(temperature=t, pressure=101325.0, **point)
+    assert calc.vapor_pressure == pytest.approx(p_sv, abs=0.5)

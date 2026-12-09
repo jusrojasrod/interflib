@@ -21,9 +21,9 @@ def _run(*extra):
 def test_simulated_block_is_recovered_with_its_summary():
     summary = _run()
     assert SECTIONS <= set(summary)
-    assert abs(summary["truth"]["length_error_nm"]) < 2.0
-    assert abs(summary["truth"]["fraction_error"]) < 0.01
-    assert summary["length"]["deviation_from_nominal_nm"] == pytest.approx(51.0, abs=2.0)
+    assert abs(summary["truth"]["length_error_nm"]) < 0.3
+    assert abs(summary["truth"]["fraction_error"]) < 1e-3
+    assert summary["length"]["deviation_from_nominal_nm"] == pytest.approx(51.0, abs=0.3)
     assert set(summary["fraction"]["methods"]) == {"sine", "fourier", "fourier2d"}
     assert summary["inputs"]["pressure_pa"]["origin"] == "simulation setting"
 
@@ -31,7 +31,7 @@ def test_simulated_block_is_recovered_with_its_summary():
 def test_reversed_carrier_needs_the_declared_order_sign():
     right = _run("--fringes-y", "-30", "--order-sign", "-1")
     wrong = _run("--fringes-y", "-30", "--order-sign", "1")
-    assert abs(right["truth"]["length_error_nm"]) < 2.0
+    assert abs(right["truth"]["length_error_nm"]) < 0.3
     assert abs(wrong["truth"]["length_error_nm"]) > 50.0
 
 
@@ -58,7 +58,7 @@ def test_parity_is_reported_and_tested_against_a_prior():
     assert wrong["parity"]["verdict"] == "contradicted"
     assert any(w.startswith("WRONG PARITY") for w in wrong["warnings"])
     # the flipped reading of the wrong declaration is the true length
-    assert wrong["parity"]["flipped_length_dev_nm"] == pytest.approx(51.0, abs=2.0)
+    assert wrong["parity"]["flipped_length_dev_nm"] == pytest.approx(51.0, abs=0.3)
 
 
 def test_mefm_uses_the_block_temperature():
@@ -99,10 +99,10 @@ def test_plot_of_the_areas_is_written(tmp_path, capsys):
 def test_platen_on_the_right_and_rotated_block_are_normalised():
     right = _run("--platen-side", "right")
     assert right["image"]["geometry"]["mirrored"]
-    assert abs(right["truth"]["length_error_nm"]) < 2.0
+    assert abs(right["truth"]["length_error_nm"]) < 0.3
     rotated = _run("--scale", "0.5", "--block-rotation-deg", "8", "--block-centre-mm", "2", "0")
     assert rotated["image"]["geometry"]["rotation_deg"] == pytest.approx(-8.0, abs=0.3)
-    assert abs(rotated["truth"]["length_error_nm"]) < 2.0
+    assert abs(rotated["truth"]["length_error_nm"]) < 0.3
 
 
 WHOLE_BLOCK = ("--block-size-mm", "9", "14", "--block-centre-mm", "1", "1.5")
@@ -117,7 +117,7 @@ def test_f_is_read_at_the_face_centre_found_on_the_outline():
     dy, dx = summary["truth"]["centre_error_yx_px"]
     assert abs(dy) < 3.0 and abs(dx) < 1.0
     assert frac["u_centre_position"] >= 0.0
-    assert abs(summary["truth"]["length_error_nm"]) < 2.0
+    assert abs(summary["truth"]["length_error_nm"]) < 0.3
     assert not any("not at the face centre" in w for w in summary["warnings"])
 
 

@@ -28,7 +28,9 @@ class TestMonochromaticEFMSolver:
         # The accepted deviation must lie within the acceptance interval
         lower, upper = result.acceptance_interval
         assert lower <= result.length_dev <= upper
-        # Based on sample data, the expected deviation is approx -140.16602119940111 nm
+        # Regression value: computed by this implementation, not taken from an external source.
+        # It guards against unnoticed changes; the published values are checked in
+        # TestPreprintRegression below.
         assert result.length_dev == pytest.approx(-140.16602119940111, abs=1e-9)
         assert result.length == pytest.approx(10e6 + result.length_dev, abs=1e-9)
 

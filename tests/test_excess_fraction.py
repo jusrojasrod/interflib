@@ -45,14 +45,16 @@ def test_from_environment_delegates_air_index_to_refraction():
     assert gb.wavelength == pytest.approx(env.wavelength_in_air(wavelength_vac))
 
 
-def test_reduces_to_reference_temperature():
-    """A block above 20 C reduces to a shorter length at the 20 C reference."""
+@pytest.mark.parametrize("temp_c", [19.2, 20.5, 21.0])
+def test_reduces_to_reference_temperature(temp_c):
+    """A block measured at t reduces to L_20 = L_t [1 + alpha (20 - t)] (Doiron & Beers 1995,
+    sec. 6.5). The fraction is exact for a length L_t equal to the nominal at t, and the thermal
+    shift (< 92 nm here) stays inside a quarter wave, so the order is the nominal's."""
+    cte = 11.5e-6
     fraction = _exact_fraction(NOMINAL)
-    kwargs = dict(wavelength=WAVELENGTH, nominal_length=NOMINAL, cte=11.5e-6, fringe_fraction=fraction)
-    at_20 = GaugeBlockLength(temp_c=20.0, **kwargs).solve().length
-    warmer = GaugeBlockLength(temp_c=20.5, **kwargs).solve().length
-    assert at_20 == pytest.approx(NOMINAL, abs=1e-6)
-    assert warmer < at_20
+    solution = GaugeBlockLength(wavelength=WAVELENGTH, nominal_length=NOMINAL, cte=cte, temp_c=temp_c,
+                                fringe_fraction=fraction).solve()
+    assert solution.length == pytest.approx(NOMINAL * (1 + cte * (20.0 - temp_c)), abs=1e-6)
 
 
 def test_former_signature_warns_and_keeps_millimetres():

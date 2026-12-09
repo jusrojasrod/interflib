@@ -3,6 +3,7 @@
 ```bash
 pip install -e ".[dev,tools,docs]"
 pytest                                  # full suite
+coverage run --branch --source=src/interflib,tools -m pytest -q && coverage report   # with coverage
 ruff check src tests tools              # lint rules in pyproject.toml
 python tools/make_readme_figures.py     # regenerate docs/images/
 ```
@@ -15,6 +16,17 @@ calculator, the four-wavelength measurement of Liu et al. (2022), simulated scen
 known truth. `tests/test_docs_examples.py` runs the Python examples of the README and of
 every page of the user guide, and checks that they print what their `# ->` comments say.
 A change that alters a printed value must update the page in the same commit.
+
+The `tests` workflow runs the whole suite with statement and branch coverage on every push
+to `main` and every pull request, and keeps the JUnit record and the coverage report as
+artifacts of the run. Tolerances are set a few times above the error a test actually
+obtains, so that a change that degrades a result by a fraction of a nanometre fails.
+
+## Versions
+
+Versions follow `0.x` while the library is in early development: the interface and the
+results may still change between versions. Each version used for measurements is tagged
+(`v0.1.0`, ...) and goes with a report of the validation of the whole suite on that tag.
 
 ## Notebooks
 
